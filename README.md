@@ -33,9 +33,10 @@ The original game mode. Played with a 20-card deck (1–10, one Red and one Yell
 
 - Enter your 2 cards and up to 3 opponents' visible cards
 - Win/tie/lose probability is calculated against each opponent individually, and as a combined scenario when facing multiple opponents at once (cards are drawn without replacement across opponents)
+- Special hands follow the in-game rule texts and are resolved for the whole table: Warden / High Warden trigger a rematch when every other hand is One-two / Pair of 9 or lower, Judge / Executor win when the strongest other hand is a Pair of 1–9 / a Superior Pair
 - The recommended action — **ALL-IN, DOUBLE RAISE, HALF RAISE, CHECK, CALL,** or **FOLD** — adapts to whether you're acting first or responding to a raise
-- Ties (rematches) are counted as half-wins in the advice thresholds, but if you have zero actual wins they are treated as pure rematches and don't inflate the recommendation
-- Contextual notes appear for weak hands (slow-check bluff tip), when an opponent shows a dangerous card (1, 2, or 10), and when your hand is an Executor
+- The big number and the advice use the same equity: wins plus half of the ties (rematches). The bars are 70 / 55 / 45 % heads-up and scale with the number of opponents (an even share of the pot is 1 / (opponents + 1)); facing a raise, Call needs the price of a Half Raise, 1 / (opponents + 3), 25 % heads-up
+- Contextual notes appear for weak hands (the 10-second timer picks Call, not Check), for the price of a call, and when your hand is an Executor
 
 ### Five-Card (Cinq-Cartes)
 Played with a 40-card deck (two copies of 1–10 in each colour). Each player holds 5 cards; they must form a 3-card base summing to exactly 10, 20, or 30, with the best remaining 2-card hand winning.
