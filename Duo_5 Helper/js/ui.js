@@ -50,17 +50,25 @@ function adviceCardInfo(visOpps) {
   return visOpps.map(o => cardCode({ n:o.n, col:o.col })).join(', ');
 }
 
-function adviceThreshold(score, raising) {
-  if (!raising) {
-    if (score >= 0.70) return '>= 70%';
-    if (score >= 0.55) return '55%–69.9%';
-    if (score >= 0.45) return '45%–54.9%';
-    return '< 45%';
-  }
-  if (score >= 0.70) return '>= 70%';
-  if (score >= 0.55) return '55%–69.9%';
-  if (score >= 0.45) return '45%–54.9%';
-  return '< 45%';
+// Decision thresholds scale with the table: an even share of the pot is 1/(opponents+1), so the heads-up bars stay
+// 70 / 55 / 45 % and shrink with more opponents. Facing a raise, the cheapest price is a Half Raise: with N opponents
+// calling it the pot gives 1/(N+3) (25 % heads-up); a Double Raise or All-in costs more, which the note says.
+function adviceThresholds(nOpps) {
+  const share = 1 / (Math.max(1, nOpps) + 1);
+  return { allin: 1.4*share, dbl: 1.1*share, half: 0.9*share, call: 1 / (Math.max(1, nOpps) + 3), share };
+}
+
+// Equity: wins plus half of the ties (a tie is a rematch or split, the pot stays in play).
+function equityOf(w, l, tot) { return tot ? (w + (tot - w - l) * 0.5) / tot : 0; }
+
+function adviceThreshold(score, raising, th, canWin = true) {
+  const p = v => `${(v*100).toFixed(1)}%`;
+  if (!canWin) return raising ? (score >= th.call ? `>= ${p(th.call)}` : `< ${p(th.call)}`) : '—';
+  if (score >= th.allin) return `>= ${p(th.allin)}`;
+  if (score >= th.dbl)   return `${p(th.dbl)}–${p(th.allin)}`;
+  if (score >= th.half)  return `${p(th.half)}–${p(th.dbl)}`;
+  if (raising && score >= th.call) return `${p(th.call)}–${p(th.half)}`;
+  return `< ${p(raising ? th.call : th.half)}`;
 }
 
 function renderAdviceCard(data) {
@@ -80,35 +88,33 @@ function renderAdviceCard(data) {
   </div>`;
 }
 
+// canWin: a hand that can only draw (Warden / High Warden) gains nothing at showdown from a bigger pot, so no raise.
+function adviceAction(wr, raising, th, canWin) {
+  const pick = (a, s, col) => ({ act: tx(a), sub: tx(s), col });
+  if (!canWin) {
+    if (!raising) return pick('check', 's_check', '#d4a04a');
+    return wr >= th.call ? pick('call', 's_call', '#e8934a') : pick('fold', 's_fold', '#f87171');
+  }
+  if (wr >= th.allin) return pick('allin',     raising ? 's_allin_r' : 's_allin_f', '#4ade80');
+  if (wr >= th.dbl)   return pick('dblRaise',  raising ? 's_dbl_r'   : 's_dbl_f',   '#a8d44a');
+  if (wr >= th.half)  return pick('halfRaise', raising ? 's_half_r'  : 's_half_f',  '#e9c176');
+  if (!raising)       return pick('check', 's_check', '#d4a04a');
+  if (wr >= th.call)  return pick('call',  's_call',  '#e8934a');
+  return pick('fold', 's_fold', '#f87171');
+}
+
 function adviceDuo(w, l, tot, raising, myH, visOpps) {
   if (!tot) return '';
-  const ti = tot - w - l;
-  const wr = w === 0 ? 0 : (w + ti * 0.5) / tot;
-  const lr = l / tot;
-  let act, sub, col;
-  if (!raising) {
-    if      (wr>=0.70) { act=tx('allin');    sub=tx('s_allin_f'); col='#4ade80'; }
-    else if (wr>=0.55) { act=tx('dblRaise'); sub=tx('s_dbl_f');   col='#a8d44a'; }
-    else if (wr>=0.45) { act=tx('halfRaise');sub=tx('s_half_f');  col='#e9c176'; }
-    else               { act=tx('check');    sub=tx('s_check');   col='#d4a04a'; }
-  } else {
-    if      (wr>=0.70) { act=tx('allin');    sub=tx('s_allin_r'); col='#4ade80'; }
-    else if (wr>=0.55) { act=tx('dblRaise'); sub=tx('s_dbl_r');   col='#a8d44a'; }
-    else if (wr>=0.45) { act=tx('halfRaise');sub=tx('s_half_r');  col='#e9c176'; }
-    else if (w===0 && l>0) { act=tx('fold'); sub=tx('s_fold'); col='#f87171'; }
-    else if (lr<0.80)  { act=tx('call'); sub=tx('s_call'); col='#e8934a'; }
-    else               { act=tx('fold'); sub=tx('s_fold'); col='#f87171'; }
-  }
+  const th = adviceThresholds(visOpps ? visOpps.length : 1);
+  const wr = equityOf(w, l, tot);
+  const { act, sub, col } = adviceAction(wr, raising, th, w > 0);
 
   let notes = '';
   if (!S.fedora && !raising && act===tx('check')) {
     notes += `<div class="advice-note" style="color:var(--c-faint)"><span class="ico" style="font-size:11px">tips_and_updates</span>${tx('s_check_bluff')}</div>`;
   }
-  if (!S.fedora && visOpps && visOpps.length > 0 && wr < 0.55) {
-    const hasDangerCard = visOpps.some(o => o.n===1 || o.n===2 || o.n===10);
-    if (hasDangerCard) {
-      notes += `<div class="advice-note" style="color:#e9c176"><span class="ico" style="font-size:11px">visibility</span>${tx('s_opp_danger')}</div>`;
-    }
+  if (raising && (act===tx('call') || act===tx('fold'))) {
+    notes += `<div class="advice-note" style="color:var(--c-faint)"><span class="ico" style="font-size:11px">info</span>${tx('s_call_price', (th.call*100).toFixed(1)+'%')}</div>`;
   }
   if (myH && myH.t === 'executor') {
     notes += `<div class="advice-note" style="color:var(--c-faint)"><span class="ico" style="font-size:11px">info</span>${tx('s_executor')}</div>`;
@@ -119,7 +125,7 @@ function adviceDuo(w, l, tot, raising, myH, visOpps) {
   return renderAdviceCard({
     act, sub, col,
     score: wr,
-    threshold: adviceThreshold(wr, raising),
+    threshold: adviceThreshold(wr, raising, th, w > 0),
     visible: adviceCardInfo(visOpps),
     behavior: handBehaviorNote(myH, 'duo'),
     confidenceTag,
@@ -129,22 +135,15 @@ function adviceDuo(w, l, tot, raising, myH, visOpps) {
 
 function adviceFive(w, l, tot, raising, myH, visOpps) {
   if (!tot) return '';
-  const ti = tot - w - l;
-  const wr = w === 0 ? 0 : (w + ti * 0.5) / tot;
-  const lr = l / tot;
-  let act, sub, col;
-  if (!raising) {
-    if      (wr>=0.70) { act=tx('allin');    sub=tx('s_allin_f'); col='#4ade80'; }
-    else if (wr>=0.55) { act=tx('dblRaise'); sub=tx('s_dbl_f');   col='#a8d44a'; }
-    else if (wr>=0.45) { act=tx('halfRaise');sub=tx('s_half_f');  col='#e9c176'; }
-    else               { act=tx('check');    sub=tx('s_check');   col='#d4a04a'; }
-  } else {
-    if      (wr>=0.70) { act=tx('allin');    sub=tx('s_allin_r'); col='#4ade80'; }
-    else if (wr>=0.55) { act=tx('dblRaise'); sub=tx('s_dbl_r');   col='#a8d44a'; }
-    else if (wr>=0.45) { act=tx('halfRaise');sub=tx('s_half_r');  col='#e9c176'; }
-    else if (w===0 && l>0) { act=tx('fold'); sub=tx('s_fold'); col='#f87171'; }
-    else if (lr<0.80)  { act=tx('call'); sub=tx('s_call'); col='#e8934a'; }
-    else               { act=tx('fold'); sub=tx('s_fold'); col='#f87171'; }
+  const th = adviceThresholds(visOpps ? visOpps.length : 1);
+  const wr = equityOf(w, l, tot);
+  const { act, sub, col } = adviceAction(wr, raising, th, w > 0);
+  let notes = '';
+  if (!S5.fedora && !raising && act===tx('check')) {
+    notes += `<div class="advice-note" style="color:var(--c-faint)"><span class="ico" style="font-size:11px">tips_and_updates</span>${tx('s_check_bluff')}</div>`;
+  }
+  if (raising && (act===tx('call') || act===tx('fold'))) {
+    notes += `<div class="advice-note" style="color:var(--c-faint)"><span class="ico" style="font-size:11px">info</span>${tx('s_call_price', (th.call*100).toFixed(1)+'%')}</div>`;
   }
   const confidenceTag = (act===tx('allin') && wr < 0.90)
     ? `<div class="advice-tag" style="color:${col};opacity:.5;font-size:8px;margin-top:2px">${tx('allInBorderline')}</div>`
@@ -152,11 +151,11 @@ function adviceFive(w, l, tot, raising, myH, visOpps) {
   return renderAdviceCard({
     act, sub, col,
     score: wr,
-    threshold: adviceThreshold(wr, raising),
+    threshold: adviceThreshold(wr, raising, th, w > 0),
     visible: S5.fedora ? adviceCardInfo(visOpps) : `${adviceCardInfo(visOpps)} · ${tx('f5VisibleNote')}`,
     behavior: handBehaviorNote(myH, 'cinq'),
     confidenceTag,
-    notes: ''
+    notes
   });
 }
 
@@ -516,6 +515,8 @@ function threat(c, isTakenFn) {
     lbl=tx('t1Med'); dtl=tx('t1Dtl'); col2='#e9c176'; ico='info';
   } else if (n===9) {
     lbl=tx('t9Med'); dtl=tx('t9Dtl'); col2='#e9c176'; ico='info';
+  } else if (n===4) {
+    lbl=tx('t4Med'); dtl=tx('t4Dtl'); col2='#e9c176'; ico='info';
   } else {
     lbl=tx('tLow'); dtl=tx('tLowDtl'); col2='#4ade80'; ico='check_circle';
   }

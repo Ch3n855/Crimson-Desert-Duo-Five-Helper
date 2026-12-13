@@ -173,9 +173,11 @@ function render() {
       center5 = '<div class="col-c stack"><div class="stage-bg"></div>';
       const {perOpp:po5c,combo:combo5} = computeOdds5(myH5, validOpps5);
       const src5 = combo5||po5c[0];
-      const wr5 = src5.w/src5.tot;
-      const wp5 = pct(src5.w,src5.tot);
-      const cls5 = wr5>=0.55?'win':wr5>=0.35?'caution':'danger';
+      // Same number the advice uses: wins + half the ties; colour bars scale with the number of opponents.
+      const wr5 = equityOf(src5.w, src5.l, src5.tot);
+      const wp5 = (wr5*100).toFixed(1);
+      const sh5 = adviceThresholds(validOpps5.length).share;
+      const cls5 = wr5>=1.1*sh5?'win':wr5>=0.7*sh5?'caution':'danger';
       const lbl5 = combo5?tx('f5winVsAll',validOpps5.length):tx('f5winVs');
       center5 += `<div class="center-stack">
         <div class="prob-lbl">${lbl5}</div>
@@ -386,9 +388,11 @@ function render() {
     centerHTML = '<div class="col-c stack"><div class="stage-bg"></div>';
     const { perOpp, combo } = computeOdds(myH, validOpps);
     const src = combo || perOpp[0];
-    const wr = src.w/src.tot;
-    const wp = pct(src.w, src.tot);
-    const cls = wr>=0.55?'win':wr>=0.35?'caution':'danger';
+    // Same number the advice uses: wins + half the ties; colour bars scale with the number of opponents.
+    const wr = equityOf(src.w, src.l, src.tot);
+    const wp = (wr*100).toFixed(1);
+    const sh = adviceThresholds(validOpps.length).share;
+    const cls = wr>=1.1*sh?'win':wr>=0.7*sh?'caution':'danger';
     const lbl = combo ? tx('winVsAll',validOpps.length) : tx('winVs');
     centerHTML += `<div class="center-stack">
       <div class="prob-lbl">${lbl}</div>
@@ -417,9 +421,21 @@ function render() {
 // ── Event handlers ────────────────────────────────────────────────────────────
 function runRuleTests() {
   const failures = [];
+  let count = 0;
   const expect = (name, actual, expected) => {
+    count++;
     if (actual !== expected) failures.push(`${name}: expected ${expected}, got ${actual}`);
   };
+  const H = (a, b) => evalHand({ n:a[0], col:a[1] }, { n:b[0], col:b[1] });
+  // One-two is the strongest hand after the Pairs, so every non-pair hand is "One-two or lower" for the Warden.
+  expect('Duo Warden vs Perfect Nine is a rematch', cmp(H([4,'yellow'],[9,'red']), H([3,'red'],[6,'yellow'])), 'tie');
+  expect('Duo Warden vs One-four is a rematch', cmp(H([4,'yellow'],[9,'red']), H([1,'red'],[4,'red'])), 'tie');
+  expect('Duo Warden vs Pair 2 loses', cmp(H([4,'yellow'],[9,'red']), H([2,'red'],[2,'yellow'])), 'lose');
+  // Judge / Executor look at the strongest other hand; a Warden's rematch covers the whole table.
+  expect('Duo Judge wins when the strongest hand is Pair 5', resolveTable([H([3,'red'],[7,'red']), H([5,'red'],[5,'yellow']), H([2,'red'],[6,'red'])]), 'win');
+  expect('Duo Judge loses when a Ten Pair is on the table', resolveTable([H([3,'red'],[7,'red']), H([5,'red'],[5,'yellow']), H([10,'red'],[10,'yellow'])]), 'lose');
+  expect('Duo Executor wins when the strongest hand is Superior Pair', resolveTable([H([4,'red'],[7,'red']), H([1,'red'],[3,'red']), H([2,'red'],[6,'red'])]), 'win');
+  expect('Duo opponent Warden forces a table rematch', resolveTable([H([2,'red'],[3,'red']), H([4,'yellow'],[9,'yellow']), H([1,'yellow'],[6,'red'])]), 'tie');
 
   // These checks mirror combinations confirmed in the extracted in-game guide UI.
   expect('Duo Ten Pair vs Prime Pair', cmp(evalHand({n:10,col:'red'},{n:10,col:'yellow'}), evalHand({n:3,col:'red'},{n:8,col:'red'})), 'lose');
@@ -458,7 +474,7 @@ function runRuleTests() {
     true
   );
 
-  testStatus = { ok: failures.length === 0, count: 14, failed: failures };
+  testStatus = { ok: failures.length === 0, count, failed: failures };
   if (!testStatus.ok) console.warn('Rule test failures:', failures);
   return testStatus;
 }

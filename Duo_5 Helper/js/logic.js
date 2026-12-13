@@ -81,90 +81,49 @@ function handName(h) {
 }
 
 // ── Hand comparison ───────────────────────────────────────────────────────────
-// Based on official in-game rules :
-// - Warden (4+9 any): rematch if ALL players ≤ Un-Deux (one_two). Loses to everything above.
-// - High Warden (R4+R9): rematch if ALL players ≤ Pair of 9. Loses to 10-pair and above.
-// - Judge (3+7): beats Pairs ≤9. Treated as Zéro (r=0) against everything else.
-// - Executor (R4+R7): beats Superior Pair. Cannot beat Prime Pair. Else treated as 1 point.
+// In-game rule texts (localstringinfo, English):
+// - Warden (4+9): rematch if all other participants hold One-two or lower (One-two is the strongest hand after the
+//   Pairs, so every non-pair hand counts as "lower"); otherwise counted as Points (4+9 = 3 points).
+// - High Warden (R4+R9): rematch if all other participants hold a 9 Pair or lower; otherwise 3 points.
+// - Judge (3+7): special win if the STRONGEST opponent hand is a Pair of 1-9; otherwise Zero.
+// - Executor (R4+R7): special win if the STRONGEST other hand is a Superior Pair (so never with a Prime Pair on the
+//   table); otherwise 1 point.
+// The rules look at the whole table, so a multi-opponent result must be resolved at once, not from pairwise results.
 function ord(a, b) { return a>b ? 'win' : a<b ? 'lose' : 'tie'; }
 
-// Named hands above one_two (warden rematch threshold) in rank order:
-const ABOVE_ONE_TWO = new Set(['one_four','one_nine','one_ten','four_ten','four_six','perfect_nine']);
-
-function cmp(my, op) {
-
-  // ── Judge (3+7) ──────────────────────────────────────────
-  // Beats pairs ≤9. Treated as Zéro against everything else.
-  if (my.t==='judge') {
-    if (TOP.includes(op.t))                                           return 'lose';
-    if (op.t==='pair')                                                return 'win';
-    if (op.t==='judge')                                               return 'tie';
-    if (op.t==='warden'||op.t==='high_warden')                       return 'tie';
-    if (op.t==='executor')                                            return 'lose';
-    // Treated as Zéro: loses to points>0, ties with zero
-    if (op.t==='zero')                                                return 'tie';
-    if (op.t==='points') return ord(0, op.r); // zero(0) vs points
-    return 'lose'; // loses to all named hands (one_two+)
-  }
-  if (op.t==='judge') {
-    if (TOP.includes(my.t))                                           return 'win';
-    if (my.t==='pair')                                                return 'lose';
-    if (my.t==='warden'||my.t==='high_warden')                       return 'tie';
-    if (my.t==='executor')                                            return 'win';
-    if (my.t==='zero')                                                return 'tie';
-    if (my.t==='points') return ord(my.r, 0);
-    return 'win'; // named hands (one_two+) beat judge-as-zero
-  }
-
-  // ── Executor (R4+R7) ─────────────────────────────────────
-  // Beats Superior Pair. Cannot beat Prime Pair. Else treated as 1 point.
-  if (my.t==='executor') {
-    if (op.t==='prime_pair')                                          return 'lose';
-    if (op.t==='superior_pair')                                       return 'win';
-    if (op.t==='executor')                                            return 'tie';
-    if (op.t==='high_warden'||op.t==='warden')                       return 'tie';
-    return ord(1, op.r); // treated as 1 point
-  }
-  if (op.t==='executor') {
-    if (my.t==='prime_pair')                                          return 'win';
-    if (my.t==='superior_pair')                                       return 'lose';
-    if (my.t==='warden'||my.t==='high_warden')                       return 'tie';
-    return ord(my.r, 1);
-  }
-
-  // ── High Warden (R4+R9) ──────────────────────────────────
-  // Rematch if ALL players ≤ Pair of 9. Loses to Pair of 10 and above.
-  if (my.t==='high_warden') {
-    if (TOP.includes(op.t))                                           return 'lose';
-    if (op.t==='pair' && op.r > RK.NINE_PAIR)                        return 'lose'; // 10-pair and above
-    return 'tie'; // rematch: everything ≤ 8-pair, named hands, points, zero
-  }
-  if (op.t==='high_warden') {
-    if (TOP.includes(my.t))                                           return 'win';
-    if (my.t==='pair' && my.r > RK.NINE_PAIR)                        return 'win';
-    return 'tie';
-  }
-
-  // ── Warden (4+9 any) ─────────────────────────────────────
-  // Rematch if ALL players ≤ Un-Deux. one_two = threshold (rematch).
-  // Loses to: TOP hands, any pair, any named hand above one_two.
-  // Ties (rematch): one_two, points, zero.
-  if (my.t==='warden') {
-    if (TOP.includes(op.t))                                           return 'lose';
-    if (op.t==='pair')                                                return 'lose';
-    if (ABOVE_ONE_TWO.has(op.t))                                      return 'lose'; // above one_two
-    return 'tie'; // one_two, points, zero → rematch
-  }
-  if (op.t==='warden') {
-    if (TOP.includes(my.t))                                           return 'win';
-    if (my.t==='pair')                                                return 'win';
-    if (ABOVE_ONE_TWO.has(my.t))                                      return 'win';
-    return 'tie';
-  }
-
-  // ── Standard comparison ───────────────────────────────────
-  return ord(my.r, op.r);
+// Strength of a hand when its special rule does not fire.
+function baseRank(h) {
+  if (h.t==='warden' || h.t==='high_warden') return 3;
+  if (h.t==='judge') return 0;
+  if (h.t==='executor') return 1;
+  return h.r;
 }
+
+// Result for hands[0] (me) against every other hand on the table: 'win' | 'lose' | 'tie' (tie = rematch / split).
+// Open in the game texts, kept as before: a rematch takes precedence over a Judge/Executor special win, and two
+// special winners (or equal best hands) count as a tie.
+function resolveTable(hands) {
+  const others = i => hands.filter((_, j) => j !== i);
+  for (let i = 0; i < hands.length; i++) {
+    const h = hands[i];
+    if (h.t==='warden'      && others(i).every(o => baseRank(o) <= RK.OT))        return 'tie';
+    if (h.t==='high_warden' && others(i).every(o => baseRank(o) <= RK.NINE_PAIR)) return 'tie';
+  }
+  const special = [];
+  hands.forEach((h, i) => {
+    if (h.t!=='judge' && h.t!=='executor') return;
+    const top = others(i).reduce((a, b) => baseRank(b) > baseRank(a) ? b : a);
+    if (h.t==='judge'    && top.t==='pair')          special.push(i);
+    if (h.t==='executor' && top.t==='superior_pair') special.push(i);
+  });
+  if (special.length) return special.includes(0) ? (special.length > 1 ? 'tie' : 'win') : 'lose';
+  const best = Math.max(...hands.map(baseRank));
+  const top = hands.filter(h => baseRank(h) === best);
+  if (baseRank(hands[0]) !== best) return 'lose';
+  return top.length > 1 ? 'tie' : 'win';
+}
+
+function cmp(my, op) { return resolveTable([my, op]); }
 
 function cmp5(my, op) { return ord(my.r, op.r); }
 
@@ -287,13 +246,8 @@ function computeOdds(myH, visOpps) {
     });
 
     if (visOpps.length >= 2) {
-      const results = perOpp.map(r => r.w ? 'win' : r.l ? 'lose' : 'tie');
-      combo = {
-        w: results.every(r => r === 'win') ? 1 : 0,
-        l: results.some(r => r === 'lose') ? 1 : 0,
-        ti: !results.some(r => r === 'lose') && !results.every(r => r === 'win') ? 1 : 0,
-        tot: 1
-      };
+      const res = resolveTable([myH, ...perOpp.map(r => r.dtl[0].oh)]);
+      combo = { w: res === 'win' ? 1 : 0, l: res === 'lose' ? 1 : 0, ti: res === 'tie' ? 1 : 0, tot: 1 };
     }
   } else {
     const pool = available();
@@ -311,19 +265,19 @@ function computeOdds(myH, visOpps) {
 
     if (visOpps.length >= 2) {
       let cw=0,cl=0,ct=0;
-      (function rec(i, res, rem) {
+      // Every ordered assignment of hidden cards (no card twice), each table resolved as a whole.
+      (function rec(i, hands, rem) {
         if (i===visOpps.length) {
-          if (res.every(r=>r==='win')) cw++;
-          else if (res.some(r=>r==='lose')) cl++;
-          else ct++;
+          const res = resolveTable(hands);
+          if (res==='win') cw++; else if (res==='lose') cl++; else ct++;
           return;
         }
         rem.forEach((unk, idx) => {
-          res.push(cmp(myH, evalHand({ n:visOpps[i].n, col:visOpps[i].col }, unk)));
-          rec(i+1, res, rem.filter((_, rIdx) => rIdx !== idx));
-          res.pop();
+          hands.push(evalHand({ n:visOpps[i].n, col:visOpps[i].col }, unk));
+          rec(i+1, hands, rem.filter((_, rIdx) => rIdx !== idx));
+          hands.pop();
         });
-      })(0, [], pool);
+      })(0, [myH], pool);
       let tot = 1;
       for (let i = 0; i < visOpps.length; i++) tot *= (pool.length - i);
       combo = { w:cw, l:cl, ti:ct, tot };
